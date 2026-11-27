@@ -39,6 +39,11 @@ test('SDK real: manifiesto, permisos mínimos, mensajes, entrega y recarga', {sk
     for(let i=0;i<12;i++)await setImmediate();
     assert.equal(nodes.app.hidden,true);
     assert.ok(intervals.length);
+    return {async changeConfig(c){
+      db.set('config',c);
+      listeners.message?.({source:parent,data:{wh:1,type:'event',name:'storage',data:{key:'config',scope:'user'}}});
+      for(let i=0;i<12;i++)await setImmediate();
+    }};
   }
   await boot();
   assert.equal(calls.filter(c=>c.method==='ui.form').length,1);
@@ -55,4 +60,22 @@ test('SDK real: manifiesto, permisos mínimos, mensajes, entrega y recarga', {sk
   await boot({denied:true});
   assert.equal(calls.filter(c=>c.method==='ui.form').length,1,'el aviso interno se conserva si se deniega el permiso');
   assert.ok(calls.some(c=>c.method==='ui.toast'&&/Permite las notificaciones/.test(c.params.message||c.params.text||'')));
+  db.clear();calls.length=0;
+  const hidden={...require('../core.js').defaults(),showToolbarButton:false};
+  db.set('config',hidden);
+  const instance=await boot();
+  assert.ok(calls.some(c=>c.method==='ui.removeButton'&&c.params.id==='open'));
+  assert.equal(calls.filter(c=>c.method==='ui.addButton'&&c.params.id==='open').length,0);
+  assert.ok(calls.some(c=>c.method==='ui.addButton'&&c.params.id==='open-command'));
+  assert.ok(calls.some(c=>c.method==='ui.addButton'&&c.params.id==='open-calendar'));
+  assert.equal(calls.filter(c=>c.method==='ui.notify').length,1,'ocultar el botón conserva los avisos');
+  await instance.changeConfig({...hidden,showToolbarButton:true});
+  assert.equal(calls.filter(c=>c.method==='ui.addButton'&&c.params.id==='open').length,1);
+  const compact=calls.find(c=>c.method==='ui.addButton'&&c.params.id==='open');
+  assert.doesNotMatch(compact.params.label,/KanBell ·/);
+  assert.match(compact.params.tooltip,/KanBell/);
+  await instance.changeConfig(hidden);
+  assert.equal(calls.filter(c=>c.method==='ui.removeButton'&&c.params.id==='open').length,2);
+  calls.length=0;await boot();
+  assert.equal(calls.filter(c=>c.method==='ui.addButton'&&c.params.id==='open').length,0,'se mantiene oculto tras recargar');
 });

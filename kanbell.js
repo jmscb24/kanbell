@@ -2,9 +2,11 @@
   'use strict';
   const K=KanBell;
   const $=id=>{const el=document.getElementById(id);if(!el)throw Error('Falta el elemento #'+id+'. Recarga Kanlane con Ctrl+F5 para actualizar KanBell.');return el;};
-  const MANIFEST={id:'com.jmscb24.kanbell',name:'KanBell',version:'1.2.0',description:'Recordatorios personales de fichaje con horarios semanales, posposición y calendario exportable.',author:'Javier Marina',icon:'bell',color:34,permissions:['storage','ui:extend','notifications']};
+  const MANIFEST={id:'com.jmscb24.kanbell',name:'KanBell',version:'1.3.0',description:'Recordatorios personales de fichaje con horarios semanales, posposición y calendario exportable.',author:'Javier Marina',icon:'bell',color:34,permissions:['storage','ui:extend','notifications']};
   const days=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
   let wh, store, config, audio, checking=false, lastLabel='', localSaved=0;
+  let toolbarUpdate=Promise.resolve(), toolbarVisible=null;
+  let toolbarDetails={label:'KanBell',tooltip:'Abrir KanBell'};
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function status(text,error=false){$('status').textContent=text;$('status').classList.toggle('error',error);}
   function fail(e){status('No se pudo completar: '+e.message,true);if(wh?.isBackground) wh.ui.toast('No se pudo completar: '+e.message,{type:'error'}).catch(()=>{});}
@@ -59,7 +61,7 @@
     else await wh.ui.toast(e.name+' · '+e.time+' · Abre KanBell para posponer o descartar.',{type:'important'});
   }
   function collect(){
-    return K.validate({version:1,sound:$('sound').checked,popup:$('popup').value,url:K.safeUrl($('url').value.trim()),pausedUntil:$('pause').value,reminders:[...$('reminders').children].map(row=>({id:row.dataset.id,name:row.querySelector('.name').value.trim(),time:row.querySelector('.time').value,enabled:row.querySelector('.enabled').checked,days:[...row.querySelectorAll('.day input:checked')].map(x=>Number(x.value))}))});
+    return K.validate({version:1,sound:$('sound').checked,popup:$('popup').value,showToolbarButton:$('show-toolbar').checked,url:K.safeUrl($('url').value.trim()),pausedUntil:$('pause').value,reminders:[...$('reminders').children].map(row=>({id:row.dataset.id,name:row.querySelector('.name').value.trim(),time:row.querySelector('.time').value,enabled:row.querySelector('.enabled').checked,days:[...row.querySelectorAll('.day input:checked')].map(x=>Number(x.value))}))});
   }
   function row(r){
     const el=document.createElement('div');el.className='wh-card reminder';el.dataset.id=r.id;
@@ -69,7 +71,22 @@
   }
   function fill(){
     $('reminders').replaceChildren();config.reminders.forEach(row);
-    $('sound').checked=config.sound;$('popup').value=config.popup;$('url').value=config.url;$('pause').value=config.pausedUntil;
+    $('sound').checked=config.sound;$('popup').value=config.popup;$('show-toolbar').checked=config.showToolbarButton;$('url').value=config.url;$('pause').value=config.pausedUntil;
+  }
+  function syncToolbar(){
+    // Serializar altas y bajas evita que un resumen pendiente vuelva a mostrar el botón.
+    toolbarUpdate=toolbarUpdate.catch(()=>{}).then(async()=>{
+      if(!config.showToolbarButton){
+        if(toolbarVisible!==false){await wh.ui.removeButton('open');toolbarVisible=false;lastLabel='';}
+        return;
+      }
+      const key=JSON.stringify(toolbarDetails);
+      if(toolbarVisible!==true||key!==lastLabel){
+        await wh.ui.addButton({id:'open',location:'tasks.toolbar',icon:'bell',...toolbarDetails});
+        toolbarVisible=true;lastLabel=key;
+      }
+    });
+    return toolbarUpdate;
   }
   async function summary(){
     if(checking) return; checking=true;
@@ -78,12 +95,15 @@
       const next=[...K.occurrences(config,new Date()).filter(e=>e.at>now),...all.filter(e=>e.status==='snoozed'&&e.until>now&&config.reminders.some(r=>r.id===e.id&&r.enabled)&&(!config.pausedUntil||today>config.pausedUntil)).map(e=>({...e,at:e.until}))].sort((a,b)=>a.at-b.at)[0];
       const pending=all.filter(e=>['pending','snoozed'].includes(e.status)&&now-e.notifiedAt<86400000).sort((a,b)=>b.at-a.at);
       if(wh.isBackground){
-        const label=pending.some(e=>e.status==='pending')?'KanBell · Aviso pendiente':next?'KanBell · '+new Date(next.at).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}):'KanBell · Sin avisos';
-        if(label!==lastLabel){await wh.ui.addButton({id:'open',location:'tasks.toolbar',label,icon:'bell',tooltip:next?next.name:'Abrir recordatorios'});lastLabel=label;}
+        const hasPending=pending.some(e=>e.status==='pending');
+        const time=next?new Date(next.at).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}):'';
+        toolbarDetails={label:hasPending?'Aviso':time||'KanBell',tooltip:hasPending?'KanBell: aviso pendiente':next?`KanBell: ${next.name} · ${time}`:'Abrir KanBell · Sin avisos programados'};
+        await syncToolbar();
         return;
       }
       $('portal').hidden=!config.url;if(config.url) $('portal').href=K.safeUrl(config.url);
-      $('next').textContent=next?next.name+' · '+new Date(next.at).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}):'Sin avisos programados';
+      $('next').textContent=next?new Date(next.at).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}):'—';
+      $('next-name').textContent=next?next.name:'Sin avisos programados';
       $('countdown').textContent=next?new Date(next.at).toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'})+' · Dentro de '+Math.max(1,Math.ceil((next.at-now)/60000))+' min':config.pausedUntil&&today<=config.pausedUntil?'En pausa hasta '+config.pausedUntil+' inclusive.':'Añade o activa un horario.';
       // No reemplazar controles si se está usando el selector de posposición.
       if($('pending').contains(document.activeElement)) return;
@@ -130,6 +150,7 @@
       if(ev.scope!=='user') return;
       if(ev.key==='config'){
         config=K.validate(await store.get('config')||K.defaults());
+        if(wh.isBackground) await syncToolbar();
 
         if(!wh.isBackground&&Date.now()-localSaved>1000) status('El horario se ha actualizado en otra instancia. Reabre el panel para cargarlo; tus cambios visibles se conservan.');
       }

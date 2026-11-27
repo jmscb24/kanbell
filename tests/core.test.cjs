@@ -5,6 +5,7 @@ process.env.TZ='Europe/Madrid';
 const now=()=>new Date(2026,9,27,8,30).getTime();
 const storage=()=>{const data=new Map();return {get:async k=>structuredClone(data.get(k)||null),set:async(k,v)=>data.set(k,structuredClone(v)),data};};
 test('horario inicial y preferencias silenciosas',()=>{const c=K.validate(K.defaults());assert.equal(c.reminders[0].time,'08:30');assert.equal(c.reminders[1].time,'13:30');assert.equal(c.sound,false);});
+test('visibilidad del acceso rápido: migración y preferencia persistida',()=>{const legacy=K.defaults();delete legacy.showToolbarButton;assert.equal(K.validate(legacy).showToolbarButton,true);assert.equal(K.validate({...legacy,showToolbarButton:false}).showToolbarButton,false);assert.throws(()=>K.validate({...legacy,showToolbarButton:'false'}));});
 test('días de semana, fin de semana y siguiente lunes',()=>{const c=K.defaults(), list=K.occurrences(c,new Date(2026,9,30));assert.equal(list.length,12);assert.equal(new Date(list[2].at).getDay(),1);});
 test('pausa inclusiva y recordatorio desactivado',()=>{const c=K.defaults();c.pausedUntil='2026-10-27';c.reminders[1].enabled=false;const list=K.occurrences(c,new Date(now()));assert.equal(list[0].key,'event.2026-10-28.entrada');});
 test('validar días, hora, nombres, identificadores y enlace',()=>{for(const mutate of [c=>c.reminders[0].time='24:00',c=>c.reminders[0].days=[],c=>c.reminders[0].name='',c=>c.reminders[1].id='entrada',c=>c.url='javascript:alert(1)',c=>c.url='https://user:pass@example.com']){const c=K.defaults();mutate(c);assert.throws(()=>K.validate(c));}});

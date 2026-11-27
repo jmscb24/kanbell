@@ -2,7 +2,7 @@
 (function(root){
   'use strict';
   const DAY = 86400000, GRACE = 10 * 60000;
-  const defaults = () => ({version:1, sound:false, popup:'persistent', pausedUntil:'', url:'', reminders:[
+  const defaults = () => ({version:1, sound:false, popup:'persistent', showToolbarButton:true, pausedUntil:'', url:'', reminders:[
     {id:'entrada', name:'Fichar entrada', time:'08:30', days:[1,2,3,4,5], enabled:true},
     {id:'salida', name:'Fichar salida', time:'13:30', days:[1,2,3,4,5], enabled:true}
   ]});
@@ -16,6 +16,7 @@
   function validate(c){
     if(!c || !Array.isArray(c.reminders) || c.reminders.length > 30) throw Error('Puedes tener hasta 30 recordatorios.');
     if(!['persistent','temporary'].includes(c.popup)) throw Error('Modo de aviso no válido.');
+    if(c.showToolbarButton !== undefined && typeof c.showToolbarButton !== 'boolean') throw Error('La visibilidad del botón debe estar activada o desactivada.');
     if(c.pausedUntil && !/^\d{4}-\d{2}-\d{2}$/.test(c.pausedUntil)) throw Error('Fecha de pausa no válida.');
     safeUrl(c.url);
     const ids = new Set();
@@ -26,7 +27,7 @@
       if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time)) throw Error('Revisa las horas.');
       if(!Array.isArray(r.days) || !r.days.length || r.days.some(d=>!Number.isInteger(d)||d<0||d>6)) throw Error('Selecciona al menos un día por aviso.');
     }
-    return c;
+    return {...c,showToolbarButton:c.showToolbarButton??true};
   }
   function occurrences(c, now, from=0, count=8){
     const list=[];
