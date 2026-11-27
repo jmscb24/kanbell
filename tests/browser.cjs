@@ -15,7 +15,7 @@ const root=path.resolve(__dirname,'..');
         res.setHeader('Content-Type','text/html');
         res.end(`<!doctype html><html lang="es"><title>Host de prueba</title><body><script>
         window.db={};window.calls=[];window.framesList=[];window.forms=[];window.buttons={};
-        function frame(mode){const f=document.createElement('iframe');f.name=mode;f.src='/index.html';f.setAttribute('sandbox','allow-scripts allow-forms allow-popups allow-downloads');f.style='width:100%;height:900px;border:0';if(mode==='background') f.style.display='none';document.body.append(f);framesList.push(f);}
+        function frame(mode,src='/index.html'){const f=document.createElement('iframe');f.name=mode;f.src=src;f.setAttribute('sandbox','allow-scripts allow-forms allow-popups allow-downloads');f.style='width:100%;height:900px;border:0';if(mode==='background') f.style.display='none';document.body.append(f);framesList.push(f);}
         addEventListener('message',ev=>{const m=ev.data,f=framesList.find(f=>f.contentWindow===ev.source);if(!f||m.wh!==1)return;
         const reply=value=>ev.source.postMessage({wh:1,type:'result',id:m.id,ok:true,value},'*');
         if(m.type==='hello'){ev.source.postMessage({wh:1,type:'welcome',granted:m.manifest.permissions,context:{mode:f.name,locale:'es',project:{id:'p1',name:'Personal'},theme:{scheme:'light',vars:{'--accent-solid':'#8b4513'}}}},'*');return;}
@@ -32,7 +32,8 @@ const root=path.resolve(__dirname,'..');
         frame('panel');
         </script></body></html>`);return;
       }
-      const file=path.resolve(root,'.'+req.url.split('?')[0]);if(!file.startsWith(root+path.sep))throw Error();
+      const pathname=req.url.split('?')[0];
+      const file=path.resolve(root,pathname==='/legacy.html'?'tests/fixtures/legacy-panel.html':'.'+pathname);if(!file.startsWith(root+path.sep))throw Error();
       res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html');res.end(await readFile(file));
     }catch{res.statusCode=404;res.end('Not found');}
   });
@@ -45,6 +46,9 @@ const root=path.resolve(__dirname,'..');
     await page.goto(`http://127.0.0.1:${server.address().port}/host`);
     let panel=page.frame({name:'panel'});await panel.locator('#content').waitFor({state:'visible'});
     assert.equal(await panel.locator('.reminder').count(),2);
+    assert.equal(await panel.locator('#status').innerText(),'');
+    await panel.locator('.time').nth(0).fill('08:35');await panel.locator('.time').nth(1).fill('13:25');
+    const savedSchedule=await panel.locator('.time').evaluateAll(els=>els.map(el=>el.value));
     assert.equal(await panel.locator('#preferences').getAttribute('open'),null);
     await page.evaluate(()=>frame('background'));await page.waitForFunction(()=>buttons.open);
     await panel.locator('#add').click();assert.equal(await panel.locator('.reminder').count(),3);
@@ -62,6 +66,7 @@ const root=path.resolve(__dirname,'..');
     await page.waitForFunction(()=>buttons.open);
     assert.ok(await page.evaluate(()=>!buttons.open.label.includes('KanBell ·')));
     await panel.locator('#show-toolbar').uncheck();await panel.locator('button[type=submit]').click();await page.waitForFunction(()=>!buttons.open);
+    const savedConfig=await page.evaluate(()=>structuredClone(db.config));
     const reloaded=page.waitForEvent('framenavigated',{predicate:f=>f.name()==='panel'&&f.url().endsWith('/index.html')});
     await page.evaluate(()=>{const f=framesList.find(f=>f.name==='panel');f.remove();framesList=framesList.filter(x=>x!==f);frame('panel');});
     panel=await reloaded;await panel.locator('#content').waitFor({state:'visible'});
@@ -102,7 +107,24 @@ const root=path.resolve(__dirname,'..');
     await panel.locator('.dismiss').waitFor();await panel.locator('.dismiss').click();
     await page.waitForFunction(()=>Object.values(db).some(v=>v.status==='dismissed'));
     assert.equal(await page.evaluate(()=>!!buttons.open),false,'los avisos no vuelven a mostrar el botón oculto');
+    // Reproduce el fallo reportado: HTML 1.2 en caché con el controlador actual.
+    const beforeWrites=await page.evaluate(()=>calls.filter(c=>c.method==='storage.set').length);
+    await page.evaluate(config=>{db.config=config;frame('legacy','/legacy.html');},savedConfig);
+    const legacy=page.frameLocator('iframe[name="legacy"]');
+    await legacy.locator('#content').waitFor({state:'visible'});
+    assert.equal(await legacy.locator('h1').innerText(),'KanBell');
+    assert.equal(await legacy.locator('#status').innerText(),'');
+    assert.equal(await legacy.locator('#next-name').count(),1);
+    assert.equal(await legacy.locator('#show-toolbar').count(),1);
+    assert.deepEqual(await legacy.locator('.time').evaluateAll(els=>els.map(el=>el.value)),savedSchedule);
+    assert.match(await legacy.locator('link[href*="kanbell.css"]').getAttribute('href'),/v=1\.3\.1/);
+    assert.equal(await page.evaluate(()=>calls.filter(c=>c.method==='storage.set').length),beforeWrites,'reconstruir la interfaz no escribe horarios');
+    await legacy.locator('#preferences > summary').click();
+    assert.equal(await legacy.locator('#show-toolbar').isChecked(),false);
+    await legacy.locator('button[type=submit]').click();
+    await legacy.locator('#status').filter({hasText:'Guardado.'}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>db.config.reminders.map(r=>r.time)),savedSchedule);
     assert.deepEqual(errors,[]);
-    console.log('OK: SDK real, botón ocultable sin detener avisos, persistencia, edición, guardado, pausa, ICS, claro/oscuro a 1100/390/320 px, popup, posposición y descarte compartidos.');
+    console.log('OK: HTML 1.2 con JS actual, horarios conservados, botón ocultable, guardado, pausa, ICS, claro/oscuro a 1100/390/320 px y motor de avisos.');
   }finally{await browser?.close();await new Promise(r=>server.close(r));}
 })().catch(e=>{console.error(e);process.exitCode=1;});

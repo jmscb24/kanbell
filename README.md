@@ -1,16 +1,18 @@
-# KanBell 1.3.0 · Recordatorios de fichaje para Kanlane
+# KanBell 1.3.1 · Recordatorios de fichaje para Kanlane
 
 Recordatorios personales con horarios semanales, avisos internos y notificaciones del sistema a través de Kanlane. Horario inicial editable: entrada 08:30 y salida 13:30 de lunes a viernes.
 
 La vista principal muestra el próximo aviso y los horarios, con un diseño compacto que sigue el tema de Kanlane. Las preferencias se encuentran en **Ajustes** y las herramientas de prueba y exportación en **Notificaciones y calendario**.
 
-Para ocultar el acceso rápido de la barra de tareas, abre **Ajustes**, desmarca **Mostrar botón en la barra de tareas** y pulsa **Guardar cambios**. La preferencia se guarda en tu cuenta, se aplica al motor en segundo plano y se conserva al recargar. Los avisos siguen activos; puedes volver a abrir KanBell desde la paleta de comandos o el calendario. Por defecto, el botón sigue visible en las instalaciones existentes; ahora muestra solo la campana y la hora del próximo aviso (o «Aviso» si hay uno pendiente), con el detalle en el tooltip.
+Para ocultar el acceso rápido de la barra de tareas, abre **Ajustes**, desmarca **Botón en la barra de tareas** y pulsa **Guardar**. La preferencia se guarda en tu cuenta, se aplica al motor en segundo plano y se conserva al recargar. Los avisos siguen activos; puedes volver a abrir KanBell desde la paleta de comandos o el calendario. Por defecto, el botón sigue visible en las instalaciones existentes; muestra solo la campana y la hora del próximo aviso (o «Aviso» si hay uno pendiente), con el detalle en el tooltip.
+
+La interfaz se monta desde `kanbell.js`, junto con su controlador. Si Kanlane conserva un `index.html` de la versión 1.2, el script reconstruye el panel y actualiza la URL del CSS antes de usar sus controles. Esto corrige el fallo `Falta el elemento #show-toolbar` sin cambiar los horarios guardados. `index.html` contiene únicamente la pantalla de conexión y las referencias a los recursos.
 
 ## Actualizar
 
 1. Sustituye los archivos publicados del plugin por los de esta versión y publica los cambios en GitHub Pages.
 2. Actualiza o recarga Kanlane. Revisa los permisos de KanBell y aprueba **Notificaciones** además de los permisos de almacenamiento e integración de interfaz. Si no aparece el nuevo permiso, actualiza el plugin desde su URL en Kanlane.
-3. Abre KanBell y pulsa **Probar notificación del sistema**. Permite las notificaciones de Kanlane en el navegador si te lo solicita. Si ya estaban permitidas, se reutiliza ese permiso.
+3. Abre **Notificaciones y calendario → Probar notificación**. Permite las notificaciones de Kanlane en el navegador si te lo solicita. Si ya estaban permitidas, se reutiliza ese permiso.
 4. Guarda tus horarios y mantén Kanlane abierto y KanBell cargado.
 
 Esta versión requiere una versión de Kanlane con `wh.ui.notify()` y el permiso `notifications`. El manifiesto mantiene el identificador `com.jmscb24.kanbell` para conservar los horarios almacenados en la cuenta. Si hay una ventana auxiliar de una versión anterior abierta, ciérrala para evitar avisos duplicados. Los archivos antiguos `desktop.html` y `desktop.js` pueden eliminarse del alojamiento: ya no se utilizan.

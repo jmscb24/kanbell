@@ -2,14 +2,59 @@
   'use strict';
   const K=KanBell;
   const $=id=>{const el=document.getElementById(id);if(!el)throw Error('Falta el elemento #'+id+'. Recarga Kanlane con Ctrl+F5 para actualizar KanBell.');return el;};
-  const MANIFEST={id:'com.jmscb24.kanbell',name:'KanBell',version:'1.3.0',description:'Recordatorios personales de fichaje con horarios semanales, posposición y calendario exportable.',author:'Javier Marina',icon:'bell',color:34,permissions:['storage','ui:extend','notifications']};
+  const MANIFEST={id:'com.jmscb24.kanbell',name:'KanBell',version:'1.3.1',description:'Recordatorios de fichaje con horarios semanales.',author:'Javier Marina',icon:'bell',color:34,permissions:['storage','ui:extend','notifications']};
+  const scriptUrl=document.currentScript?.src;
   const days=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
   let wh, store, config, audio, checking=false, lastLabel='', localSaved=0;
   let toolbarUpdate=Promise.resolve(), toolbarVisible=null;
   let toolbarDetails={label:'KanBell',tooltip:'Abrir KanBell'};
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  function mountPanel(){
+    // La interfaz viaja con su controlador: un index antiguo no deja controles ausentes.
+    $('app').innerHTML=`
+      <header class="app-header"><h1>KanBell</h1></header>
+      <p id="status" role="status"></p>
+      <div id="content" hidden>
+        <section class="next" aria-label="Próximo aviso">
+          <span class="eyebrow">Próximo aviso</span><h2 id="next">—</h2>
+          <p id="next-name"></p><p id="countdown"></p>
+          <a id="portal" target="_blank" rel="noopener noreferrer" hidden>Abrir portal ↗</a>
+        </section>
+        <section id="pending-section" hidden><h2>Pendientes</h2><div id="pending" aria-live="polite"></div></section>
+        <form id="settings">
+          <section class="schedule">
+            <div class="section-head"><h2>Horarios</h2><button type="button" class="wh-btn" id="add">+ Añadir</button></div>
+            <div id="reminders"></div>
+          </section>
+          <details id="preferences" class="settings-panel">
+            <summary>Ajustes</summary>
+            <div class="settings-body">
+              <label class="setting"><span>Botón en la barra de tareas <small>Ocultarlo no desactiva los avisos.</small></span><input id="show-toolbar" type="checkbox"></label>
+              <label class="setting"><span>Sonido</span><input id="sound" type="checkbox"></label>
+              <label class="setting"><span>Aviso</span><select id="popup" class="wh-select"><option value="persistent">Hasta descartarlo</option><option value="temporary">Temporal</option></select></label>
+              <label class="setting"><span>Portal de fichaje</span><input id="url" class="wh-input" type="url" placeholder="https://…" maxlength="500"></label>
+              <label class="setting"><span>Pausar hasta <small>Día incluido.</small></span><input id="pause" class="wh-input" type="date"></label>
+              <div class="wh-row pause-actions"><button id="pause-today" type="button" class="wh-btn">Pausar hoy</button><button id="resume" type="button" class="wh-btn">Reanudar</button></div>
+              <p class="timezone">Zona horaria: <span id="zone"></span></p>
+            </div>
+          </details>
+          <div class="actions wh-row"><button class="wh-btn is-primary" type="submit">Guardar</button><button id="test" class="wh-btn" type="button">Probar aviso</button></div>
+        </form>
+        <details class="settings-panel help-panel">
+          <summary>Notificaciones y calendario</summary>
+          <div class="settings-body">
+            <section><button id="windows" class="wh-btn" type="button">Probar notificación</button><p id="windows-status" class="wh-muted" role="status">Requiere Kanlane abierto y permiso de notificaciones.</p></section>
+            <section><button id="export" class="wh-btn" type="button">Exportar calendario (.ics)</button><p>Próximos 90 días. Si cambias el horario, sustituye la importación anterior.</p></section>
+          </div>
+        </details>
+      </div>`;
+    const href=new URL('kanbell.css?v='+MANIFEST.version,scriptUrl||location.href).href;
+    let link=document.querySelector('link[href*="kanbell.css"]');
+    if(!link){link=document.createElement('link');link.rel='stylesheet';document.head.append(link);}
+    if(link.href!==href)link.href=href;
+  }
   function status(text,error=false){$('status').textContent=text;$('status').classList.toggle('error',error);}
-  function fail(e){status('No se pudo completar: '+e.message,true);if(wh?.isBackground) wh.ui.toast('No se pudo completar: '+e.message,{type:'error'}).catch(()=>{});}
+  function fail(e){status(e.message,true);if(wh?.isBackground) wh.ui.toast(e.message,{type:'error'}).catch(()=>{});}
   async function tone(){
     const AC=window.AudioContext||window.webkitAudioContext;
     if(!AC) throw Error('Este navegador no ofrece audio.');
@@ -35,9 +80,9 @@
     await store.set(e.key,{...current,status:minutes?'snoozed':'dismissed',until:minutes?Date.now()+minutes*60000:null});
   }
   async function persistent(e,test=false){
-    const v=await wh.ui.form({title:e.name,subtitle:'KanBell · '+e.time,intro:'Es hora de fichar. Descartar este aviso no realiza el fichaje.',submit:'Posponer',cancel:'Descartar',fields:[{key:'minutes',type:'select',label:'Volver a avisar dentro de',value:'5',options:[5,10,15].map(m=>({value:String(m),label:m+' minutos'}))}]});
+    const v=await wh.ui.form({title:e.name,subtitle:'KanBell · '+e.time,submit:'Posponer',cancel:'Descartar',fields:[{key:'minutes',type:'select',label:'Volver a avisar en',value:'5',options:[5,10,15].map(m=>({value:String(m),label:m+' minutos'}))}]});
     if(!test) await resolve(e,v?Number(v.minutes):0);
-    else if(v) await wh.ui.toast('Prueba terminada. No se ha programado ningún aviso.',{type:'important'});
+    else if(v) await wh.ui.toast('Prueba completada.',{type:'important'});
   }
   async function systemNotification(e,test=false){
     if(!wh.has('notifications')) throw Error('Aprueba el permiso Notificaciones de KanBell en los ajustes de plugins de Kanlane.');
@@ -65,18 +110,18 @@
   }
   function row(r){
     const el=document.createElement('div');el.className='wh-card reminder';el.dataset.id=r.id;
-    el.innerHTML=`<div class="reminder-top"><input class="enabled" type="checkbox" aria-label="Activar aviso" ${r.enabled?'checked':''}><input class="wh-input name" aria-label="Nombre del aviso" maxlength="80" required value="${esc(r.name)}"><input class="wh-input time" aria-label="Hora del aviso" type="time" required value="${esc(r.time)}"><button type="button" class="wh-btn is-danger remove">Eliminar</button></div><div class="days">${[1,2,3,4,5,6,0].map(d=>`<label class="day"><input type="checkbox" value="${d}" ${r.days.includes(d)?'checked':''}>${days[d]}</label>`).join('')}</div>`;
+    el.innerHTML=`<div class="reminder-top"><input class="enabled" type="checkbox" aria-label="Activar aviso" ${r.enabled?'checked':''}><input class="wh-input name" aria-label="Nombre del aviso" maxlength="80" required value="${esc(r.name)}"><input class="wh-input time" aria-label="Hora del aviso" type="time" required value="${esc(r.time)}"><button type="button" class="wh-btn is-danger remove" aria-label="Eliminar aviso" title="Eliminar aviso"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6m4-6v6"/></svg></button></div><div class="days">${[1,2,3,4,5,6,0].map(d=>`<label class="day"><input type="checkbox" value="${d}" ${r.days.includes(d)?'checked':''}>${days[d]}</label>`).join('')}</div>`;
     el.querySelector('.remove').onclick=()=>{el.remove();status('Cambios sin guardar.');};
     $('reminders').append(el);
   }
   function fill(){
     $('reminders').replaceChildren();config.reminders.forEach(row);
-    $('sound').checked=config.sound;$('popup').value=config.popup;$('show-toolbar').checked=config.showToolbarButton;$('url').value=config.url;$('pause').value=config.pausedUntil;
+    $('sound').checked=config.sound;$('popup').value=config.popup;$('show-toolbar').checked=config.showToolbarButton!==false;$('url').value=config.url;$('pause').value=config.pausedUntil;
   }
   function syncToolbar(){
     // Serializar altas y bajas evita que un resumen pendiente vuelva a mostrar el botón.
     toolbarUpdate=toolbarUpdate.catch(()=>{}).then(async()=>{
-      if(!config.showToolbarButton){
+      if(config.showToolbarButton===false){
         if(toolbarVisible!==false){await wh.ui.removeButton('open');toolbarVisible=false;lastLabel='';}
         return;
       }
@@ -124,27 +169,27 @@
     for(const key of stale.slice(0,10)) await store.remove(key);
   }
   async function panel(){
+    mountPanel();
     $('windows').onclick=async()=>{
       try{
         await systemNotification({name:'Prueba',time:'ahora'},true);
-        $('windows-status').textContent='Prueba enviada a través de Kanlane. Los avisos requieren Kanlane abierto y KanBell cargado.';
+        $('windows-status').textContent='Notificación enviada.';
       }catch(e){$('windows-status').textContent=notificationError(e);}
     };
-    $('content').hidden=false;$('zone').textContent=Intl.DateTimeFormat().resolvedOptions().timeZone;fill();
+    $('zone').textContent=Intl.DateTimeFormat().resolvedOptions().timeZone;fill();
     $('settings').addEventListener('input',()=>status('Cambios sin guardar.'));
-    $('settings').onsubmit=async ev=>{ev.preventDefault();try{const draft=collect();await store.set('config',draft);config=draft;localSaved=Date.now();status('Guardado en tu cuenta.');await summary();}catch(e){fail(e);}};
+    $('settings').onsubmit=async ev=>{ev.preventDefault();try{const draft=collect();await store.set('config',draft);config=draft;localSaved=Date.now();status('Guardado.');await summary();}catch(e){fail(e);}};
     $('add').onclick=()=>{if($('reminders').children.length>=30) return status('Máximo 30 avisos.',true);row({id:'r-'+crypto.randomUUID(),name:'Nuevo recordatorio',time:'08:30',days:[1,2,3,4,5],enabled:true});status('Cambios sin guardar.');};
-    $('pause-today').onclick=()=>{$('pause').value=K.dateKey(new Date());status('Pulsa Guardar cambios para pausar hoy.');};
-    $('resume').onclick=()=>{$('pause').value='';status('Pulsa Guardar cambios para reanudar.');};
-    $('test').onclick=async()=>{try{const draft=collect();if(draft.sound) await tone();if(draft.popup==='persistent') await persistent({name:'Prueba de recordatorio',time:'ahora'},true);else await wh.ui.toast('Prueba de KanBell: aviso temporal.',{type:'important'});status('Prueba completada. El audio en segundo plano depende del navegador.');}catch(e){fail(e);}};
-    $('export').onclick=()=>{try{const blob=new Blob([K.calendar(collect())],{type:'text/calendar;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='kanbell-recordatorios.ics';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);status('Calendario exportado con los valores visibles. Importa el archivo en tu calendario y comprueba sus alarmas.');}catch(e){fail(e);}};
-    await summary();setInterval(()=>summary().catch(fail),15000);
+    $('pause-today').onclick=()=>{$('pause').value=K.dateKey(new Date());status('Guarda para pausar hoy.');};
+    $('resume').onclick=()=>{$('pause').value='';status('Guarda para reanudar.');};
+    $('test').onclick=async()=>{try{const draft=collect();if(draft.sound) await tone();if(draft.popup==='persistent') await persistent({name:'Prueba de recordatorio',time:'ahora'},true);else await wh.ui.toast('Prueba de KanBell.',{type:'important'});status('Prueba completada.');}catch(e){fail(e);}};
+    $('export').onclick=()=>{try{const blob=new Blob([K.calendar(collect())],{type:'text/calendar;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='kanbell-recordatorios.ics';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);status('Calendario exportado.');}catch(e){fail(e);}};
+    await summary();$('content').hidden=false;status('');setInterval(()=>summary().catch(fail),15000);
   }
   WorkhubPlugin.connect(MANIFEST).then(async client=>{
     if(document.readyState==='loading')await new Promise(resolve=>document.addEventListener('DOMContentLoaded',resolve,{once:true}));
     wh=client;store=wh.storage.user;
     config=K.validate(await store.get('config')||K.defaults());
-    status('Horarios personales · No registra fichajes.');
     if(!wh.has('storage')||!wh.has('ui:extend')) throw Error('Aprueba los permisos storage y ui:extend para activar KanBell.');
     wh.on('storage',async ev=>{try{
       if(ev.scope!=='user') return;
